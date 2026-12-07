@@ -611,6 +611,13 @@ err_find_dev:
 	return status;
 }
 
+static void spidev_free(struct spidev_data *spidev)
+{
+	kfree(spidev->tx_buffer);
+	kfree(spidev->rx_buffer);
+	kfree(spidev);
+}
+
 static int spidev_release(struct inode *inode, struct file *filp)
 {
 	struct spidev_data	*spidev;
@@ -629,14 +636,10 @@ static int spidev_release(struct inode *inode, struct file *filp)
 	spidev->users--;
 	if (!spidev->users) {
 
-		kfree(spidev->tx_buffer);
-		spidev->tx_buffer = NULL;
-
-		kfree(spidev->rx_buffer);
-		spidev->rx_buffer = NULL;
-
+		/* tx/rx buffers kept (preallocated in probe): avoids order-4
+		 * allocations on open when memory is fragmented */
 		if (dofree)
-			kfree(spidev);
+			spidev_free(spidev);
 		else
 			spidev->speed_hz = spidev->spi->max_speed_hz;
 	}
@@ -746,6 +749,12 @@ static int spidev_probe(struct spi_device *spi)
 	if (!spidev)
 		return -ENOMEM;
 
+	/* Preallocate tx/rx buffers now (boot time, memory not yet
+	 * fragmented). On failure they stay NULL and spidev_open()
+	 * falls back to lazy allocation. */
+	spidev->tx_buffer = kmalloc(bufsiz, GFP_KERNEL);
+	spidev->rx_buffer = kmalloc(bufsiz, GFP_KERNEL);
+
 	/* Initialize the driver data */
 	spidev->spi = spi;
 	spin_lock_init(&spidev->spi_lock);
@@ -781,7 +790,7 @@ static int spidev_probe(struct spi_device *spi)
 	if (status == 0)
 		spi_set_drvdata(spi, spidev);
 	else
-		kfree(spidev);
+		spidev_free(spidev);
 
 	return status;
 }
@@ -801,7 +810,7 @@ static int spidev_remove(struct spi_device *spi)
 	device_destroy(spidev_class, spidev->devt);
 	clear_bit(MINOR(spidev->devt), minors);
 	if (spidev->users == 0)
-		kfree(spidev);
+		spidev_free(spidev);
 	mutex_unlock(&device_list_lock);
 
 	return 0;
