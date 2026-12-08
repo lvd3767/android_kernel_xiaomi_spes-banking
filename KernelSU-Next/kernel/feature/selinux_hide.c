@@ -1,17 +1,3 @@
-// SPDX-License-Identifier: GPL-2.0-only
-// selinux_hide: masquage du domaine/contexte SELinux de KernelSU.
-//
-// Porte depuis la branche origin/legacy de KernelSU-Next (commits bda55da7 +
-// 3ab98d0d, "refactor SELinux hide feature implementation" / "fix various
-// build errors on legacy kernels"), base sur l'implementation de backslashxx
-// (https://github.com/backslashxx/KernelSU/blob/9010ab9/kernel/feature/selinux_hide.c).
-// Choisie plutot que l'implementation mainline (v3.4.x, backup_sepolicy) car
-// celle-ci duplique struct selinux_policy, qui n'existe pas en 4.19 (introduite
-// plus tard avec le remplacement de politique par RCU). Cette version-ci
-// fonctionne par detection de motifs (types/regles "sales" connus) sur les
-// ecritures vers /sys/fs/selinux/{context,access} et /proc/self/attr/current,
-// sans toucher aux structures internes de la sepolicy.
-
 #include <linux/fs.h>
 #include <linux/mutex.h>
 #include <linux/slab.h>
@@ -38,8 +24,7 @@
 #define __nocfi
 #endif
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0) && \
-    LINUX_VERSION_CODE <  KERNEL_VERSION(6, 6, 0)
+#ifdef KSU_COMPAT_USE_SELINUX_STATE
 extern struct selinux_state selinux_state;
 #define KSU_HAS_SELINUX_STATE 1
 #else
@@ -518,7 +503,7 @@ static int selinux_hide_set(u64 v)
 }
 
 static const struct ksu_feature_handler selinux_hide_handler = {
-    .feature_id = KSU_FEATURE_SELINUX_HIDE_STATUS,
+    .feature_id = KSU_FEATURE_SELINUX_HIDE,
     .name = "selinux_hide",
     .get_handler = selinux_hide_get,
     .set_handler = selinux_hide_set,
@@ -585,7 +570,7 @@ void __init ksu_selinux_hide_init(void)
 
 void __exit ksu_selinux_hide_exit(void)
 {
-    ksu_unregister_feature_handler(KSU_FEATURE_SELINUX_HIDE_STATUS);
+    ksu_unregister_feature_handler(KSU_FEATURE_SELINUX_HIDE);
 
     mutex_lock(&ksu_hide_list_mutex);
     ksu_rcu_replace(&ksu_hide_type_list, NULL);

@@ -10,10 +10,12 @@
 #include <trace/events/syscalls.h>
 
 #include "policy/allowlist.h"
+#include "policy/app_profile.h"
 #include "arch.h"
 #include "klog.h" // IWYU pragma: keep
 #include "hook_manager.h"
 #include "feature/sucompat.h"
+#include "feature/adb_root.h"
 #include "setuid_hook.h"
 #include "selinux/selinux.h"
 #include "compat/kernel_compat.h"
@@ -331,18 +333,37 @@ static void ksu_sys_enter_handler(void *data, struct pt_regs *regs, long id)
 				return;
 			}
 
-			// Handle execve (y compatibilidad con arquitecturas híbridas)
+			// Handle execve/execveat (y compatibilidad con arquitecturas híbridas)
+			// New bionic (A17 QPR2+) maps execve to
+			// execveat(AT_FDCWD, path, argv, envp, 0), so both
+			// syscalls must be handled with their own register layout.
 #ifdef __NR_execveat
 			if (id == __NR_execve || id == __NR_execveat) {
 #else
 			if (id == __NR_execve) {
 #endif
+#ifdef __NR_execveat
+				bool is_execveat = (id == __NR_execveat);
+#else
+				bool is_execveat = false;
+#endif
 				const char __user **filename_user =
-					(const char __user **)&PT_REGS_PARM1(regs);
+					is_execveat ?
+						(const char __user **)&PT_REGS_PARM2(regs) :
+						(const char __user **)&PT_REGS_PARM1(regs);
+				long adb_ret;
 				if (current->pid != 1 && is_init(current_cred())) {
 					ksu_handle_init_mark_tracker(filename_user);
+					adb_ret = is_execveat ?
+						ksu_adb_root_handle_execveat(regs) :
+						ksu_adb_root_handle_execve(regs);
+					if (adb_ret) {
+						pr_err("adb root failed: %ld\n", adb_ret);
+					}
+				} else if (is_execveat) {
+					ksu_handle_execveat_sucompat_user(filename_user, 0, regs);
 				} else {
-					ksu_handle_execve_sucompat(filename_user, NULL, NULL);
+					ksu_handle_execve_sucompat(filename_user, 0, regs);
 				}
 				return;
 			}
@@ -412,7 +433,6 @@ void __exit ksu_syscall_hook_manager_exit(void)
 	ksu_sucompat_exit();
 	ksu_setuid_hook_exit();
 	ksu_avc_spoof_exit();
-    ksu_selinux_hide_exit();
 }
 #else
 #include "klog.h" // IWYU pragma: keep
@@ -441,6 +461,5 @@ void __exit ksu_syscall_hook_manager_exit(void)
 	ksu_sucompat_exit();
 	ksu_setuid_hook_exit();
 	ksu_avc_spoof_exit();
-    ksu_selinux_hide_exit();
 }
 #endif
