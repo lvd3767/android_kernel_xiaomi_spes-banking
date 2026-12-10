@@ -27,7 +27,8 @@
 #include "feature/kernel_umount.h"
 #include "compat/kernel_compat.h"
 #ifdef CONFIG_KSU_SUSFS
-#include "../susfs/susfs_def.h"
+#include <linux/susfs_def.h>
+#include <linux/workqueue.h>
 #endif // #ifdef CONFIG_KSU_SUSFS
 
 extern void disable_seccomp(void);
@@ -46,46 +47,9 @@ static inline bool is_zygote_normal_app_uid(uid_t uid)
 
 #ifdef CONFIG_KSU_SUSFS
 extern u32 susfs_zygote_sid;
-extern struct cred *ksu_cred;
-
-#ifdef CONFIG_KSU_SUSFS_SUS_PATH
-extern void susfs_run_sus_path_loop(void);
-#endif // #ifdef CONFIG_KSU_SUSFS_SUS_PATH
-
-struct susfs_handle_setuid_tw {
-    struct callback_head cb;
-};
-
-static void susfs_handle_setuid_tw_func(struct callback_head *cb)
-{
-    struct susfs_handle_setuid_tw *tw = container_of(cb, struct susfs_handle_setuid_tw, cb);
-    const struct cred *saved = override_creds(ksu_cred);
-
-#ifdef CONFIG_KSU_SUSFS_SUS_PATH
-    susfs_run_sus_path_loop();
-#endif // #ifdef CONFIG_KSU_SUSFS_SUS_PATH
-
-    revert_creds(saved);
-    kfree(tw);
-}
-
-static void ksu_handle_extra_susfs_work(void)
-{
-    struct susfs_handle_setuid_tw *tw = kzalloc(sizeof(*tw), GFP_ATOMIC);
-
-    if (!tw) {
-        pr_err("susfs: No enough memory\n");
-        return;
-    }
-
-    tw->cb.func = susfs_handle_setuid_tw_func;
-
-    int err = task_work_add(current, &tw->cb, TWA_RESUME);
-    if (err) {
-        kfree(tw);
-        pr_err("susfs: Failed adding task_work 'susfs_handle_setuid_tw', err: %d\n", err);
-    }
-}
+/* SUSFS 2.4.0: extra works (e.g. sus_path_loop) are deferred to a workqueue
+ * owned by the core (fs/susfs.c) instead of a task_work in the KSU glue. */
+extern struct work_struct susfs_extra_works;
 #ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT
 extern void susfs_try_umount(uid_t uid);
 #endif // #ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT
@@ -181,12 +145,8 @@ do_umount:
     susfs_try_umount(new_uid);
 #endif // #ifndef CONFIG_KSU_SUSFS_TRY_UMOUNT
 
-#ifdef CONFIG_KSU_SUSFS_SUS_PATH
-    //susfs_run_sus_path_loop(new_uid);
-#endif // #ifdef CONFIG_KSU_SUSFS_SUS_PATH
-
 #ifdef CONFIG_KSU_SUSFS
-    ksu_handle_extra_susfs_work();
+    schedule_work(&susfs_extra_works);
     susfs_set_current_proc_umounted();
 #endif
 

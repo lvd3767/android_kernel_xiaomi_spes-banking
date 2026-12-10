@@ -95,12 +95,12 @@
 #include <linux/flex_array.h>
 #include <linux/posix-timers.h>
 #include <linux/cpufreq_times.h>
+#if defined(CONFIG_KSU_SUSFS_SUS_MAP) || defined(CONFIG_KSU_SUSFS_OPEN_REDIRECT)
+#include <linux/susfs_def.h>
+#endif // #if defined(CONFIG_KSU_SUSFS_SUS_MAP) || defined(CONFIG_KSU_SUSFS_OPEN_REDIRECT)
 #include <trace/events/oom.h>
 #include "internal.h"
 #include "fd.h"
-#ifdef CONFIG_KSU_SUSFS
-#include <linux/susfs_def.h>
-#endif
 
 #include "../../lib/kstrtox.h"
 
@@ -828,9 +828,6 @@ static ssize_t mem_rw(struct file *file, char __user *buf,
 	ssize_t copied;
 	char *page;
 	unsigned int flags;
-#ifdef CONFIG_KSU_SUSFS_SUS_MAP
-	struct vm_area_struct *vma;
-#endif
 
 	if (!mm)
 		return 0;
@@ -847,32 +844,6 @@ static ssize_t mem_rw(struct file *file, char __user *buf,
 
 	while (count > 0) {
 		size_t this_len = min_t(size_t, count, PAGE_SIZE);
-#ifdef CONFIG_KSU_SUSFS_SUS_MAP
-		if (susfs_is_current_proc_umounted()) {
-			bool sus_hit = false;
-
-			/* find_vma() needs mmap_sem; vm_file may be gone after unlock,
-			 * so only test the inode flag while still holding the lock. */
-			if (mmap_read_lock_killable(mm)) {
-				if (!copied)
-					copied = -EINTR;
-				break;
-			}
-			vma = find_vma(mm, addr);
-			if (vma && vma->vm_file) {
-				struct inode *inode = file_inode(vma->vm_file);
-				if (unlikely(test_bit(AS_FLAGS_SUS_MAP, &inode->i_state)))
-					sus_hit = true;
-			}
-			mmap_read_unlock(mm);
-			if (sus_hit) {
-				/* keep what was already copied, only report error if nothing was */
-				if (!copied)
-					copied = write ? -EFAULT : -EIO;
-				break;
-			}
-		}
-#endif
 		if (write && copy_from_user(page, buf, this_len)) {
 			copied = -EFAULT;
 			break;
@@ -1667,8 +1638,7 @@ out:
 }
 
 #ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
-extern int susfs_open_redirect_spoof_do_proc_readlink(struct inode *inode, char *tmp_buf,
-			int buflen);
+extern int susfs_open_redirect_spoof_do_proc_readlink(struct inode *inode, char *tmp_buf, int buflen);
 #endif
 
 static int do_proc_readlink(struct path *path, char __user *buffer, int buflen)
@@ -1681,14 +1651,14 @@ static int do_proc_readlink(struct path *path, char __user *buffer, int buflen)
 		return -ENOMEM;
 
 #ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
-	if (SUSFS_IS_INODE_OPEN_REDIRECT(d_backing_inode(path->dentry))) {
-		if (!susfs_open_redirect_spoof_do_proc_readlink(d_backing_inode(path->dentry),
-				tmp, buflen)) {
+	if (SUSFS_IS_INODE_OPEN_REDIRECT(path->dentry->d_inode)) {
+		if (!susfs_open_redirect_spoof_do_proc_readlink(path->dentry->d_inode, tmp, buflen)) {
 			len = strlen(tmp);
+			if (len > buflen)
+				len = buflen;
 			if (copy_to_user(buffer, tmp, len))
 				len = -EFAULT;
-			free_page((unsigned long)tmp);
-			return len;
+			goto out;
 		}
 	}
 #endif
@@ -2222,9 +2192,6 @@ proc_map_files_readdir(struct file *file, struct dir_context *ctx)
 	struct map_files_info info;
 	struct map_files_info *p;
 	int ret;
-#ifdef CONFIG_KSU_SUSFS_SUS_MAP
-	struct inode *inode;
-#endif
 
 	ret = -ENOENT;
 	task = get_proc_task(file_inode(file));
@@ -2264,11 +2231,6 @@ proc_map_files_readdir(struct file *file, struct dir_context *ctx)
 	for (vma = mm->mmap, pos = 2; vma; vma = vma->vm_next) {
 		if (!vma->vm_file)
 			continue;
-#ifdef CONFIG_KSU_SUSFS_SUS_MAP
-		inode = file_inode(vma->vm_file);
-		if (inode->i_mapping && unlikely(test_bit(AS_FLAGS_SUS_MAP, &inode->i_state) && susfs_is_current_proc_umounted_app()))
-			continue;
-#endif
 		if (++pos > ctx->pos)
 			nr_files++;
 	}
@@ -2290,12 +2252,9 @@ proc_map_files_readdir(struct file *file, struct dir_context *ctx)
 			if (!vma->vm_file)
 				continue;
 #ifdef CONFIG_KSU_SUSFS_SUS_MAP
-			inode = file_inode(vma->vm_file);
-			if (inode->i_mapping && unlikely(test_bit(AS_FLAGS_SUS_MAP, &inode->i_state) && susfs_is_current_proc_umounted_app()))
-			{
-				continue;
-			}
-#endif
+		if (SUSFS_IS_INODE_SUS_MAP(file_inode(vma->vm_file)))
+			continue;
+#endif // #ifdef CONFIG_KSU_SUSFS_SUS_MAP
 			if (++pos <= ctx->pos)
 				continue;
 

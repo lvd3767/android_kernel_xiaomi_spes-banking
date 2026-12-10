@@ -18,7 +18,7 @@
 #endif
 #ifdef CONFIG_KSU_SUSFS
 #include <linux/namei.h>
-#include "../susfs/susfs.h"
+#include <linux/susfs.h>
 #include "objsec.h"
 #endif // #ifdef CONFIG_KSU_SUSFS
 #include "uapi/supercall.h"

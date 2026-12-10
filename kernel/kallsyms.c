@@ -24,6 +24,9 @@
 #include <linux/filter.h>
 #include <linux/ftrace.h>
 #include <linux/compiler.h>
+#ifdef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
+#include <linux/susfs_def.h>
+#endif // #ifdef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
 
 /*
  * These will be re-linked against their real values
@@ -633,11 +636,6 @@ static void s_stop(struct seq_file *m, void *p)
 {
 }
 
-#ifdef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
-/* susfs 2.2.0: susfs_starts_with() is now a static inline in susfs_def.h,
- * not an extern symbol exported by susfs.c anymore. */
-#include <linux/susfs_def.h>
-#endif
 
 
 static int s_show(struct seq_file *m, void *p)
@@ -663,9 +661,8 @@ static int s_show(struct seq_file *m, void *p)
 		seq_printf(m, "%px %c %s\t[%s]\n", value,
 			   type, iter->name, iter->module_name);
 	} else
-
 #ifndef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
-               seq_printf(m, "%px %c %s\n", value,
+		seq_printf(m, "%px %c %s\n", value,
 			   iter->type, iter->name);
 #else
 	{
@@ -688,10 +685,9 @@ static int s_show(struct seq_file *m, void *p)
 			susfs_starts_with(iter->name, "setenforce") ||
 			susfs_starts_with(iter->name, "is_zygote"))
 		{
-
 			return 0;
 		}
-		seq_printf(m, "%pK %c %s\n", (void *)iter->value,
+		seq_printf(m, "%px %c %s\n", value,
 			   iter->type, iter->name);
 	}
 #endif

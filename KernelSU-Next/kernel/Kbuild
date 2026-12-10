@@ -41,7 +41,6 @@ kernelsu-objs += supercall/dispatch.o
 kernelsu-objs += supercall/perm.o
 kernelsu-objs += supercall/supercall.o
 
-kernelsu-$(CONFIG_KSU_SUSFS) += susfs/susfs.o
 
 kernelsu-objs += feature/adb_root.o
 kernelsu-objs += feature/selinux_hide.o
@@ -355,31 +354,13 @@ ccflags-y += -Wno-strict-prototypes -Wno-int-conversion -Wno-gcc-compat -Wno-mis
 ccflags-y += -Wno-declaration-after-statement -Wno-unused-function -Wno-unused-variable
 
 ## For susfs stuff ##
-SUSFS_HEADER := $(KSU_KERNEL_DIR)/susfs/susfs.h
+# SUSFS core lives in the kernel tree (fs/susfs.c, include/linux/susfs*.h),
+# standalone from KernelSU. Only the glue stays under KernelSU-Next/kernel.
+SUSFS_HEADER := $(srctree)/include/linux/susfs.h
 ifeq ($(shell test -e $(SUSFS_HEADER); echo $$?),0)
-$(eval SUSFS_VERSION=$(shell cat $(SUSFS_HEADER) | grep -E '^#define SUSFS_VERSION' | cut -d' ' -f3 | sed 's/"//g'))
+$(eval SUSFS_VERSION=$(shell cat $(SUSFS_HEADER) | grep -E '^#define SUSFS_VERSION' | cut -d' ' -f3 | sed 's/\"//g'))
 $(info )
 $(info -- SUSFS_VERSION: $(SUSFS_VERSION))
-$(info -- KernelSU-Next SUSFS source: $(KSU_KERNEL_DIR)/susfs/)
-endif
-
-ifneq ($(CONFIG_KSU_SUSFS),)
-# SUSFS auto-patching for kernel hook points
-# These insert function pointers (NULL by default) that KSU init wires up.
-ifneq ($(shell grep -q "susfs_kstat_hook" $(srctree)/fs/stat.c; echo $$?),0)
-$(info -- KSU_NEXT SUSFS: adding susfs_kstat_hook call to $(srctree)/fs/stat.c)
-$(shell sed -i '/^EXPORT_SYMBOL(generic_fillattr)/i #ifdef CONFIG_KSU\n\tif (unlikely(susfs_kstat_hook))\n\t\tsusfs_kstat_hook(inode, stat);\n#endif' $(srctree)/fs/stat.c)
-endif
-
-ifneq ($(shell grep -q "susfs_uname_hook" $(srctree)/kernel/sys.c; echo $$?),0)
-$(info -- KSU_NEXT SUSFS: adding susfs_uname_hook call to $(srctree)/kernel/sys.c)
-$(shell sed -i '/^\tup_read(&uts_sem);/a #ifdef CONFIG_KSU\n\tif (unlikely(susfs_uname_hook))\n\t\tsusfs_uname_hook(\&tmp);\n#endif' $(srctree)/kernel/sys.c)
-endif
-
-ifneq ($(shell grep -q "susfs_cmdline_hook" $(srctree)/fs/proc/cmdline.c; echo $$?),0)
-$(info -- KSU_NEXT SUSFS: adding susfs_cmdline_hook call to $(srctree)/fs/proc/cmdline.c)
-$(shell sed -i '/^\tseq_printf(m, "%s\\n", saved_command_line);/a #ifdef CONFIG_KSU\n\tif (unlikely(susfs_cmdline_hook)) {\n\t\tsusfs_cmdline_hook(m);\n\t\treturn 0;\n\t}\n#endif' $(srctree)/fs/proc/cmdline.c)
-endif
 endif
 
 # Keep a new line here!! Because someone may append config

@@ -21,7 +21,7 @@
 #include "feature/sulog.h"
 #include "infra/file_wrapper.h"
 #ifdef CONFIG_KSU_SUSFS
-#include "susfs/susfs.h"
+#include <linux/susfs.h>
 #endif // #ifdef CONFIG_KSU_SUSFS
 #include "selinux/selinux.h"
 #include "feature/selinux_hide.h"
