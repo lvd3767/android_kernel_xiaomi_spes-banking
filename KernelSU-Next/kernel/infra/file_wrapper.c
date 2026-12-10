@@ -532,8 +532,6 @@ struct file *ksu_anon_inode_create_getfile_compat(
 int ksu_install_file_wrapper(int fd)
 {
 	int out_fd, ret;
-	const struct cred *old_cred;
-    struct file *wrapper_file;
 	struct file *orig_file = fget(fd);
 	if (!orig_file) {
 		return -EBADF;
