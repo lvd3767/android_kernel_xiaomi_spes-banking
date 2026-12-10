@@ -150,24 +150,6 @@ static void ksu_install_fd_tw_func(struct callback_head *cb)
     kfree(tw);
 }
 
-int ksu_install_fd(void)
-{
-    return ksu_install_fd_with_permissions(O_CLOEXEC, 0);
-}
-
-int ksu_install_su_fd(void)
-{
-    // This descriptor must be installed after the exec into ksud.
-    return ksu_install_fd_with_permissions(O_CLOEXEC, KSU_DRIVER_PERMISSION_SU_SESSION);
-}
-
-bool ksu_is_su_session_fd(const struct file *filp)
-{
-    const struct ksu_driver_context *context = filp->private_data;
-
-    return context && (context->permissions & KSU_DRIVER_PERMISSION_SU_SESSION);
-}
-
 int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd,
 			  void __user **arg)
 {

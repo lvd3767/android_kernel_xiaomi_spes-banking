@@ -23,10 +23,20 @@
 
 DEFINE_STATIC_KEY_FALSE(ksu_adb_root);
 
-static long is_exec_adbd(const char __user *filename_user)
+static long is_adbd_path(const char *path, long len)
 {
     static const char kAdbd[] = "/adbd";
     static const size_t kAdbdLen = sizeof(kAdbd) - 1;
+
+    if (len < kAdbdLen || memcmp(path + len - kAdbdLen, kAdbd, kAdbdLen + 1) != 0) {
+        return 0;
+    }
+
+    return 1;
+}
+
+static long is_exec_adbd(const char __user *filename_user)
+{
     // should be bigger than `/apex/com.android.adbd/bin/adbd`
     char buf[40];
     char __user *fn;
@@ -40,12 +50,7 @@ static long is_exec_adbd(const char __user *filename_user)
         return ret;
     }
 
-    // strncpy_from_user may copy `sizeof(buf)` bytes
-    if (ret < kAdbdLen || ret >= sizeof(buf) || memcmp(buf + ret - kAdbdLen, kAdbd, kAdbdLen + 1) != 0) {
-        return 0;
-    }
-
-    return 1;
+    return is_adbd_path(buf, ret);
 }
 
 static long is_libadbroot_ok()
@@ -68,7 +73,7 @@ static long is_libadbroot_ok()
     return ret;
 }
 
-static long setup_ld_preload(struct pt_regs *regs, unsigned long *envp_p)
+static long setup_ld_preload(unsigned long *envp_p)
 {
     static const char kLdPreload[] = "LD_PRELOAD=/data/adb/ksu/lib/libadbroot.so";
     static const char kLdLibraryPath[] = "LD_LIBRARY_PATH=/data/adb/ksu/lib";
@@ -170,19 +175,13 @@ out_release_env_p:
     return ret;
 }
 
-static long do_ksu_adb_root_handle_execve(const char __user *filename_user,
-					  struct pt_regs *regs,
-					  unsigned long *envp_p)
+static long do_ksu_adb_root(unsigned long *envp_p)
 {
-    if (likely(is_exec_adbd(filename_user) != 1)) {
-        return 0;
-    }
-
     if (unlikely(is_libadbroot_ok() != 1)) {
         return 0;
     }
 
-    long ret = setup_ld_preload(regs, envp_p);
+    long ret = setup_ld_preload(envp_p);
     if (ret) {
         return ret;
     }
@@ -207,18 +206,8 @@ long ksu_adb_root_handle_execve(struct pt_regs *regs)
 {
     if (static_branch_unlikely(&ksu_adb_root)) {
         return do_ksu_adb_root_handle_execve(
-                (const char __user *)PT_REGS_PARM1(regs), regs,
+                (const char __user *)PT_REGS_PARM1(regs),
                 (unsigned long *)&PT_REGS_PARM3(regs));
-    }
-    return 0;
-}
-
-long ksu_adb_root_handle_execveat(struct pt_regs *regs)
-{
-    if (static_branch_unlikely(&ksu_adb_root)) {
-        return do_ksu_adb_root_handle_execve(
-                (const char __user *)PT_REGS_PARM2(regs), regs,
-                (unsigned long *)&PT_REGS_SYSCALL_PARM4(regs));
     }
     return 0;
 }

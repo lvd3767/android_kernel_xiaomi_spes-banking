@@ -308,14 +308,8 @@ int ksu_handle_execveat_ksud(int *fd, struct filename **filename_ptr,
 		return 0;
 	}
 
-	// preinit: PID 1's very first exec of init is "init selinux_setup",
-	// before second_stage and before the SELinux policy is loaded. Swap
-	// the runner in here, ahead of all the second_stage/zygote detection
-	// below, which only ever sees later execs of init/app_process.
-	if (unlikely(current->pid == 1) &&
-	    ksu_preinit_handle_execve(filename_ptr, argv)) {
-		return 0;
-	}
+	/* preinit is syscall-table based in KernelSU-Next legacy and is not
+	 * available in manual-hook mode (it is also disabled at build time). */
 	filename = *filename_ptr;
 
 	if (unlikely(!memcmp(filename->name, system_bin_init,

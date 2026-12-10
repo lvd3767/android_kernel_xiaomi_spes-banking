@@ -251,38 +251,6 @@ out:
 	return ret;
 }
 
-bool ksu_feature_is_forced(u32 feature_id)
-{
-    return feature_id < KSU_FEATURE_MAX && test_bit(feature_id, forced_mask);
-}
-
-void ksu_feature_apply_forced(void)
-{
-    const struct ksu_feature_handler *handler;
-    unsigned int id;
-    int ret;
-
-    mutex_lock(&feature_mutex);
-
-    for_each_set_bit (id, forced_pending, KSU_FEATURE_MAX) {
-        handler = feature_handlers[id];
-        if (!handler || !handler->set_handler) {
-            continue;
-        }
-
-        ret = handler->set_handler(forced_values[id]);
-        if (ret) {
-            pr_warn("feature: apply forced %s=%llu failed: %d\n", feature_names[id], forced_values[id], ret);
-            continue;
-        }
-
-        clear_bit(id, forced_pending);
-        pr_info("feature: applied forced %s=%llu\n", feature_names[id], forced_values[id]);
-    }
-
-    mutex_unlock(&feature_mutex);
-}
-
 void __init ksu_feature_init(void)
 {
 	int i;
