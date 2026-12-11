@@ -16,6 +16,10 @@
 #include "manager/manager_identity.h"
 #include "manager/throne_tracker.h"
 
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs.h>
+#endif
+
 static DEFINE_MUTEX(throne_tracker_mutex);
 
 uid_t ksu_manager_appid = KSU_INVALID_APPID;
@@ -414,6 +418,15 @@ void track_throne(bool prune_only)
 prune:
 	// then prune the allowlist
 	ksu_prune_allowlist(is_uid_exist, &uid_list);
+
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	/* app uids may have changed: re-resolve the sus_path uid filter (async) */
+	susfs_parse_sus_path_app_strings();
+#endif
+#ifdef CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER
+	/* same for the getpriority uid filter (async) */
+	susfs_parse_priority_app_strings();
+#endif
 out:
 	// free uid_list
 	list_for_each_entry_safe (np, n, &uid_list, list) {
